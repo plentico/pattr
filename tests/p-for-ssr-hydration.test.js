@@ -16,6 +16,34 @@ describe('p-for SSR hydration', () => {
     expect(Array.from(document.querySelectorAll('div[p-for-key]')).map(el => el.innerText)).toEqual(['a', 'b']);
   });
 
+  it('skips unhydrated SSR loop items during reactive root walks', async () => {
+    const { document, Pattr } = setupPattr(`<!DOCTYPE html>
+      <html><head><script id="p-root-data" type="application/json">
+        {"visible":false,"items":[{"title":"SSR item"}]}
+      </script></head><body>
+        <section p-show="visible" style="display:none">
+          <template p-for="item in items"><div p-attr:title="item.title"></div></template>
+          <div p-for-key="s1:0" p-attr:title="item.title" title="SSR item">SSR item</div>
+        </section>
+      </body></html>`);
+    await Pattr.start();
+    expect(() => { Pattr.data = { ...Pattr.data }; }).not.toThrow();
+    expect(document.querySelector('div[p-for-key]').title).toBe('SSR item');
+
+    const item = document.querySelector('div[p-for-key]');
+    Pattr.walkDom(item, { item: { title: 'Hydrated item' } }, true);
+    expect(item.title).toBe('Hydrated item');
+
+    const rendered = document.createElement('div');
+    rendered.setAttribute('p-for-key', 's2:0');
+    rendered.setAttribute('p-attr:title', 'item.title');
+    rendered._p_forKey = 's2:0';
+    rendered._forTemplate = document.querySelector('template');
+    rendered._pCompRoot = true;
+    Pattr.walkDom(rendered, { item: { title: 'Updated item' } });
+    expect(rendered.title).toBe('Updated item');
+  });
+
   describe('Scope ID Reuse', () => {
     it('should reuse SSR scope IDs instead of generating new ones', async () => {
       const { document, Pattr } = setupPattr(`<!DOCTYPE html>

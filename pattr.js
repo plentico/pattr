@@ -2035,6 +2035,11 @@ window.Pattr = {
      * Walks the DOM tree, processing scopes, event handlers, and directives
      */
     walkDom(el, parentScope, isHydrating = false) {
+        // SSR items inside an unhydrated loop have no runtime loop scope yet.
+        // Their owning p-for template will hydrate them when it is reached.
+        if (!isHydrating && el.hasAttribute('p-for-key') && el._p_forKey == null) {
+            return;
+        }
         // Loop roots are refreshed by their owning p-for template. Walking
         // them again from the document root would evaluate item directives in
         // the outer scope, where the loop variable is undefined.
