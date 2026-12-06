@@ -29,6 +29,27 @@ describe('external root data', () => {
     expect(Pattr.rawData.allContent).toHaveLength(1);
   });
 
+  it('exposes root data for browser-provided values while external props load', async () => {
+    const { window, document, Pattr } = setupPattr(`<!DOCTYPE html>
+      <html><head><script id="p-root-data" type="application/json"
+        p-external-props='{"allContent":"/core/allContent.json"}'>{"user":{"loggedIn":false}}</script></head>
+        <body><button id="login" p-on:click="user.login()">Log in</button></body></html>
+    `);
+    let resolveFetch;
+    window.fetch = vi.fn(() => new Promise(resolve => { resolveFetch = resolve; }));
+    const login = vi.fn();
+    const start = Pattr.start();
+
+    // Plenti installs its lazy-loading user after Pattr's script loads but
+    // before an asynchronous external root-data request has completed.
+    Pattr.data.user = { loggedIn: false, login };
+
+    resolveFetch({ ok: true, json: async () => [] });
+    await start;
+    document.getElementById('login').click();
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
   it('continues hydrating inline props when external data cannot be loaded', async () => {
     const { window, document, Pattr } = setupPattr(`<!DOCTYPE html>
       <html><head><script id="p-root-data" type="application/json"

@@ -378,6 +378,11 @@ window.Pattr = {
             this.rawData = {};
         }
 
+        // Publish the reactive root before awaiting external props. Browser
+        // integrations can add live values (for example Plenti's auth stub)
+        // during that window without a later hydration resetting them.
+        this.data = this.observe(this.rawData);
+
         let externalProps = {};
         try {
             externalProps = JSON.parse(rootDataElement?.getAttribute('p-external-props') || '{}');
@@ -402,7 +407,6 @@ window.Pattr = {
         }
 
         this.buildScopeData(this.root, this.rawData);
-        this.data = this.observe(this.rawData);
         this.walkDom(this.root, this.data, true);
         this.refreshAllLoops();
     },
