@@ -38,6 +38,24 @@ describe('p-show.pre-scope modifier', () => {
     expect(document.getElementById('test').style.display).not.toBe('none');
   });
 
+  it('should not evaluate children of a hidden pre-scope branch during hydration', async () => {
+    const { document, Pattr } = setupPattr(`<!DOCTYPE html>
+      <html>
+        <head><script id="p-root-data" type="application/json">{"layout": "gallery"}</script></head>
+        <body>
+          <section p-scope="layout = layout; image = undefined; base = '/media';">
+            <div p-show:pre-scope="layout === 'media'"><img p-attr:src="image.src.replace('/images', base)"></div>
+          </section>
+        </body>
+      </html>
+    `);
+
+    await Pattr.start();
+
+    expect(document.querySelector('div').style.display).toBe('none');
+    expect(document.querySelector('img').getAttribute('src')).toBeNull();
+  });
+
   it('should evaluate pre-scope using parent scope, not scoped variables', async () => {
     const { document, Pattr } = setupPattr(`<!DOCTYPE html>
       <html p-id="root" p-scope="value = 10">

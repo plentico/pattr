@@ -473,6 +473,100 @@ describe('p-comp directive', () => {
 
 
   describe('SSR hydration', () => {
+    test('keeps sibling component classes isolated when one loop item changes', async () => {
+      const { document, Pattr } = setupPattr(`<!DOCTYPE html>
+        <html><head><script id="p-root-data" type="application/json">${JSON.stringify({
+          blocks: [
+            { name: 'text-panel', fields: { title: 'First', density: 'compact' } },
+            { name: 'text-panel', fields: { title: 'Second', density: 'compact' } }
+          ]
+        })}</script></head><body>
+          <button id="change-first" p-on:click="blocks = blocks.map((block, index) => index === 0 ? {...block, fields: {...block.fields, density: 'expanded'}} : block)">Change first</button>
+          <main>
+            <template p-for="block of blocks">
+              <template p-comp="block.name"></template>
+            </template>
+            <template p-comp="block.name" p-for-key="s1:0" p-comp-node="text-panel" p-scope="block = blocks[0]"></template>
+            <section p-comp-node="text-panel" p-for-key="s1:0" p-scope="{...block.fields}; density = Object.prototype.hasOwnProperty.call(_p_target, 'density') ? density : 'compact';">
+              <h2 p-text="title">First</h2>
+              <div class="panel compact" p-class="\`panel \${density}\`"></div>
+            </section>
+            <template p-comp="block.name" p-for-key="s1:1" p-comp-node="text-panel" p-scope="block = blocks[1]"></template>
+            <section p-comp-node="text-panel" p-for-key="s1:1" p-scope="{...block.fields}; density = Object.prototype.hasOwnProperty.call(_p_target, 'density') ? density : 'compact';">
+              <h2 p-text="title">Second</h2>
+              <div class="panel expanded" p-class-ssr="panel expanded" p-class="\`panel \${density}\`"></div>
+            </section>
+          </main>
+          <template p-comp-src="text-panel">
+            <section p-scope="{...block.fields}; density = Object.prototype.hasOwnProperty.call(_p_target, 'density') ? density : 'compact';">
+              <h2 p-text="title"></h2>
+              <div class="panel" p-class="\`panel \${density}\`"></div>
+            </section>
+          </template>
+        </body></html>
+      `);
+
+      await Pattr.start();
+      const originalPanels = document.querySelectorAll('main .panel');
+      expect(Array.from(originalPanels, panel => panel.className))
+        .toEqual(['panel compact', 'panel compact']);
+
+      document.getElementById('change-first').click();
+
+      expect(Array.from(document.querySelectorAll('main .panel'), panel => panel.className))
+        .toEqual(['panel expanded', 'panel compact']);
+    });
+
+    test('isolates adjacent identical components nested in another component', async () => {
+      const { document, Pattr } = setupPattr(`<!DOCTYPE html>
+        <html><head><script id="p-root-data" type="application/json">${JSON.stringify({
+          content: { fields: { components: [
+            { name: 'service-content', fields: { title: 'First', layout: 'article', variant: 'light' } },
+            { name: 'service-content', fields: { title: 'Second', layout: 'centered', variant: 'surface' } }
+          ] } }
+        })}</script></head><body>
+          <button id="change-first" p-on:click="const updated = content.fields.components.map((component, index) => index === 0 ? {...component, fields: {...component.fields, layout: 'narrow', variant: 'dark'}} : component); content = {...content, fields: {...content.fields, components: updated}}">Change first</button>
+          <button id="change-second" p-on:click="const updated = content.fields.components.map((component, index) => index === 1 ? {...component, fields: {...component.fields, layout: 'narrow'}} : component); content = {...content, fields: {...content.fields, components: updated}}">Change second</button>
+          <template p-comp="'page'"></template>
+          <main p-comp-node="page">
+            <template p-for="component of content.fields.components"><template p-comp="component.name"></template></template>
+            <template p-comp="component.name" p-for-key="s1:0" p-comp-node="page" p-scope="component = content.fields.components[0]"></template>
+            <section p-comp-node="service-content" p-for-key="s1:0" p-scope="{...component.fields}; layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'narrow';">
+              <div class="container article-grid" p-class-ssr="container article-grid" p-class="\`container \${layout === 'centered' ? 'narrow centered' : layout === 'narrow' ? 'narrow' : ''} \${layout === 'article' ? 'article-grid' : ''}\`"></div>
+            </section>
+            <template p-comp="component.name" p-for-key="s1:1" p-comp-node="page" p-scope="component = content.fields.components[1]"></template>
+            <section p-comp-node="service-content" p-for-key="s1:1" p-scope="{...component.fields}; layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'narrow';">
+              <div class="container narrow centered" p-class-ssr="container narrow centered" p-class="\`container \${layout === 'centered' ? 'narrow centered' : layout === 'narrow' ? 'narrow' : ''} \${layout === 'article' ? 'article-grid' : ''}\`"></div>
+            </section>
+          </main>
+          <template p-comp-src="page"><main><template p-for="component of content.fields.components"><template p-comp="component.name"></template></template></main></template>
+          <template p-comp-src="service-content"><section class="content-section section-light" p-class-ssr="content-section section-light" p-class="\`content-section section-\${variant}\`" p-scope="{...component.fields}; layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'narrow';"><h2 p-text="title"></h2><div class="container article-grid" p-class-ssr="container article-grid" p-class="\`container \${layout === 'centered' ? 'narrow centered' : layout === 'narrow' ? 'narrow' : ''} \${layout === 'article' ? 'article-grid' : ''}\`"></div></section></template>
+        </body></html>
+      `);
+
+      await Pattr.start();
+      expect(Array.from(document.querySelectorAll('section > div'), el => el.className))
+        .toEqual(['container article-grid', 'container narrow centered']);
+
+      document.getElementById('change-first').click();
+
+      expect(Array.from(document.querySelectorAll('section > div'), el => el.className))
+        .toEqual(['container narrow', 'container narrow centered']);
+      expect(Array.from(document.querySelectorAll('main > section'), el => el.className))
+        .toEqual(['content-section section-dark', 'content-section section-surface']);
+      expect(Array.from(document.querySelectorAll('main > section > h2'), el => el.innerText))
+        .toEqual(['First', 'Second']);
+
+      document.getElementById('change-second').click();
+
+      expect(Array.from(document.querySelectorAll('main > section > h2'), el => el.innerText))
+        .toEqual(['First', 'Second']);
+      expect(Array.from(document.querySelectorAll('section > div'), el => el.className))
+        .toEqual(['container narrow', 'container narrow']);
+      expect(Array.from(document.querySelectorAll('main > section'), el => el.className))
+        .toEqual(['content-section section-dark', 'content-section section-surface']);
+    });
+
     test('adopts standalone SSR siblings marked p-comp-node instead of re-inflating', async () => {
       const { document, Pattr } = setupPattr(buildHtml({
         data: { title: 'Hello', current: 'banner' },

@@ -238,6 +238,9 @@ window.Pattr = {
             }
 
             // Merge mode: preserve static classes, add/remove dynamic ones
+            const ssrDynamicClasses = new Set(
+                (el.getAttribute('p-class-ssr') || '').split(' ').filter(c => c)
+            );
             
             // Calculate new dynamic classes from the value FIRST
             let newDynamicClasses = new Set();
@@ -274,7 +277,10 @@ window.Pattr = {
                 // Exclude ALL potential dynamic class names (not just currently active ones)
                 // This ensures that for object format like {collapsed: false}, 'collapsed'
                 // is still excluded from static classes even though it's not currently active
-                el._p_staticClasses = currentClasses.filter(c => !allPotentialDynamicClasses.has(c));
+                el._p_staticClasses = currentClasses.filter(c =>
+                    !allPotentialDynamicClasses.has(c) && !ssrDynamicClasses.has(c)
+                );
+                el.removeAttribute('p-class-ssr');
             }
             if (!el._p_dynamicClasses) {
                 el._p_dynamicClasses = new Set();
@@ -285,7 +291,8 @@ window.Pattr = {
             const externalClasses = currentClasses.filter(c =>
                 !el._p_staticClasses.includes(c) &&
                 !el._p_dynamicClasses.has(c) &&
-                !allPotentialDynamicClasses.has(c)
+                !allPotentialDynamicClasses.has(c) &&
+                !ssrDynamicClasses.has(c)
             );
 
             // Update tracked dynamic classes
@@ -2197,16 +2204,17 @@ window.Pattr = {
             });
         }
 
-        // During hydration, don't recurse into children of a hidden element.
-        // This prevents nested <template p-for> directives from being evaluated with
-        // undefined loop variables when their containing p-show element is false
-        // (e.g. the inner array loop inside an array-container that is hidden for scalar values).
-        if (isHydrating && currentScope) {
+        // Don't recurse into children of a hidden element. Hidden branches may
+        // contain bindings whose values only exist when the branch is visible.
+        // This also prevents nested <template p-for> directives from being
+        // evaluated with undefined loop variables.
+        if (currentScope) {
             for (const attr of el.attributes) {
                 const parsed = this.parseDirectiveModifiers(attr.name);
-                if (parsed.directive === 'p-show' && !parsed.modifiers['pre-scope']) {
+                if (parsed.directive === 'p-show') {
                     try {
-                        if (!eval(`with (currentScope) { (${attr.value}) }`)) {
+                        const showScope = parsed.modifiers['pre-scope'] ? parentScope : currentScope;
+                        if (!eval(`with (showScope) { (${attr.value}) }`)) {
                             return;
                         }
                     } catch (e) { /* ignore evaluation errors, proceed with children */ }
