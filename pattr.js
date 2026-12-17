@@ -1432,6 +1432,11 @@ window.Pattr = {
         if (isHydrating) {
             let sibling = template.nextElementSibling;
             while (sibling && sibling.getAttribute('p-comp-node') === name) {
+                // Adopted roots need the same identity and scope as roots inflated
+                // from the registry. This keeps loop variables available to their
+                // component p-scope bindings during subsequent reactive walks.
+                sibling._pCompRoot = true;
+                sibling._scope = evalScope;
                 compData.renderedElements.push(sibling);
                 sibling = sibling.nextElementSibling;
             }
