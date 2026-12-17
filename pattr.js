@@ -782,6 +782,28 @@ window.Pattr = {
     },
 
     /**
+     * Applies a Pico {...object} prop spread to a scope.
+     * Returns the assigned keys, or null when the statement is not a spread.
+     */
+    executePScopeSpread(stmt, sequentialScope, setValue, target) {
+        const spreadMatch = stmt.match(/^\{\.\.\.(.+)\}$/);
+        if (!spreadMatch) return null;
+
+        const value = eval(`with (sequentialScope) { (${spreadMatch[1]}) }`);
+        const keys = value == null ? [] : Object.keys(Object(value));
+        target._p_spreadKeys ||= new Map();
+        const previousKeys = target._p_spreadKeys.get(stmt) || [];
+        previousKeys.forEach(key => {
+            if (!keys.includes(key)) delete target[key];
+        });
+        target._p_spreadKeys.set(stmt, keys);
+        return keys.map(key => {
+            setValue(key, value[key]);
+            return key;
+        });
+    },
+
+    /**
      * Parses and executes p-scope statements sequentially, setting values directly on target.
      * Each statement sees the results of previous statements.
      *
@@ -836,11 +858,21 @@ window.Pattr = {
                 return true;
             },
             has: (t, key) => {
-                return Object.prototype.hasOwnProperty.call(t, key) || key in scope;
+                return key === '_p_target' || Object.prototype.hasOwnProperty.call(t, key) || key in scope;
             }
         });
         
         for (const stmt of statements) {
+            try {
+                const spreadKeys = this.executePScopeSpread(stmt, sequentialScope, (key, value) => {
+                    target[key] = maybeShade(key, value);
+                }, target);
+                if (spreadKeys) continue;
+            } catch (e) {
+                console.error(`Error executing p-scope spread "${stmt}":`, e);
+                continue;
+            }
+
             // Check for array destructuring: [a, b] = expr
             const arrayDestructMatch = stmt.match(/^\[([^\]]+)\]\s*=\s*(.+)$/);
             if (arrayDestructMatch) {
@@ -987,6 +1019,7 @@ window.Pattr = {
             
             // Track variables set during THIS re-execution pass
             const setInThisPass = new Set();
+            let spreadExecuted = false;
             
             // Create a sequential scope that:
             // - Uses values from this pass if already computed
@@ -996,7 +1029,10 @@ window.Pattr = {
             const scopeSyncVars = el._p_syncVars || new Set();
             const sequentialScope = new Proxy(target, {
                 get: (t, key) => {
-                    if (key === '_p_target' || key === '_p_children' || key === '_p_scope') {
+                    if (key === '_p_target') {
+                        return t;
+                    }
+                    if (key === '_p_children' || key === '_p_scope') {
                         return t[key];
                     }
                     // If this variable was set by a previous statement in this pass, use that
@@ -1036,15 +1072,16 @@ window.Pattr = {
                     return true;
                 },
                 has: (t, key) => {
-                    return setInThisPass.has(key) || Object.prototype.hasOwnProperty.call(t, key) || key in parentProto;
+                    return key === '_p_target' || setInThisPass.has(key) || Object.prototype.hasOwnProperty.call(t, key) || key in parentProto;
                 }
             });
             
             statements.forEach(stmt => {
                 let shouldExecute = false;
+                const isSpread = /^\{\.\.\./.test(stmt);
                 const parts = stmt.split('=');
-                if (parts.length <= 1) return;
-                const rhs = parts.slice(1).join('=');
+                if (!isSpread && parts.length <= 1) return;
+                const rhs = isSpread ? stmt.slice(4, -1) : parts.slice(1).join('=');
                 
                 // Execute if RHS contains a PARENT-changed variable
                 changedParentVars.forEach(varName => {
@@ -1070,7 +1107,19 @@ window.Pattr = {
                     });
                 }
                 
+                // A changed spread also refreshes following defaults and explicit props.
+                if (spreadExecuted) shouldExecute = true;
+
                 if (shouldExecute) {
+                    const spreadKeys = this.executePScopeSpread(stmt, sequentialScope, (key, value) => {
+                        sequentialScope[key] = value;
+                        setInThisPass.add(key);
+                    }, target);
+                    if (spreadKeys) {
+                        spreadExecuted = true;
+                        return;
+                    }
+
                     // Handle array destructuring: [a, b] = expr
                     const arrayMatch = stmt.match(/^\[([^\]]+)\]\s*=\s*(.+)$/);
                     if (arrayMatch) {
