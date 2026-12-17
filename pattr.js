@@ -1744,7 +1744,8 @@ window.Pattr = {
                 varPattern,
                 iterableExpr,
                 renderedElements: [],
-                scopePrefix
+                scopePrefix,
+                _prevItems: undefined,
             };
             
             // Check for SSR-rendered elements - only match those with our scope prefix
@@ -1773,6 +1774,16 @@ window.Pattr = {
                     existingElementsByKey[indexKey].push(sibling);
                 }
                 sibling = sibling.nextElementSibling;
+            }
+
+            // Complete SSR loops already have correctly scoped bindings from
+            // hydration. Avoid rebuilding them from a shared component template,
+            // whose nested loop keys can collide with freshly hydrated items.
+            // Partial SSR still renders missing items during start()'s first pass.
+            const hasCompleteSSR = items.every((_, i) => existingElementsByKey[String(i)])
+                && Object.keys(existingElementsByKey).length === items.length;
+            if (hasCompleteSSR) {
+                template._forData._prevItems = items;
             }
 
             // Enrich the outer template's content with any inner p-for templates found in

@@ -76,9 +76,9 @@ describe('p-for SSR hydration', () => {
       expect(divs[2].getAttribute('p-for-key')).toBe('s5:2');
       
       // Content should remain correct
-      expect(divs[0].innerText).toBe('a');
-      expect(divs[1].innerText).toBe('b');
-      expect(divs[2].innerText).toBe('c');
+      expect(divs[0].textContent).toBe('a');
+      expect(divs[1].textContent).toBe('b');
+      expect(divs[2].textContent).toBe('c');
     });
 
     it('should hydrate SSR array destructuring without duplicating', async () => {
@@ -106,8 +106,8 @@ describe('p-for SSR hydration', () => {
       expect(divs.length).toBe(2);
       
       // Check content is correct
-      expect(divs[0].innerText).toBe('name: Alice');
-      expect(divs[1].innerText).toBe('age: 30');
+      expect(divs[0].textContent).toBe('name: Alice');
+      expect(divs[1].textContent).toBe('age: 30');
       
       // Check scope IDs are maintained
       expect(divs[0].getAttribute('p-for-key')).toBe('s10:0');
@@ -142,8 +142,8 @@ describe('p-for SSR hydration', () => {
       expect(divs.length).toBe(2);
       
       // Check content
-      expect(divs[0].innerText).toBe('Alice: 25');
-      expect(divs[1].innerText).toBe('Bob: 30');
+      expect(divs[0].textContent).toBe('Alice: 25');
+      expect(divs[1].textContent).toBe('Bob: 30');
     });
   });
 

@@ -521,6 +521,65 @@ describe('p-comp directive', () => {
       expect(document.querySelectorAll('#comps > template[p-comp]').length).toBe(2);
     });
 
+    test('hydrates nested SSR dynamic components inside an outer component loop', async () => {
+      const { document, Pattr } = setupPattr(buildHtml({
+        data: { content: { type: 'page', fields: { components: [{ name: 'hero', fields: { title: 'Welcome', variant: 'dark', layout: 'narrow' } }] } } },
+        registry: `
+          <template p-comp-src="page">
+            <template p-for="component of content.fields.components"><template p-comp="component.name"></template></template>
+          </template>
+          <template p-comp-src="hero">
+            <section class="content-section section-light" p-scope="{...component.fields};title = Object.prototype.hasOwnProperty.call(_p_target, 'title') ? title : undefined;variant = Object.prototype.hasOwnProperty.call(_p_target, 'variant') ? variant : 'light';layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'wide'" p-class="\`content-section section-\${variant}\`"><h2 p-text="title"></h2><div class="container" p-class="layout === 'narrow' ? 'narrow' : ''"></div></section>
+          </template>
+        `,
+        body: `
+          <div id="page">
+            <template p-comp="content.type"></template>
+            <template p-for="component of content.fields.components" p-comp-node="page"><template p-comp="component.name"></template></template>
+            <template p-comp="component.name" p-for-key="s1:0" p-comp-node="hero" p-scope="component = content.fields.components[0]"></template>
+            <section id="ssr" class="content-section section-dark" p-comp-node="hero" p-for-key="s1:0" p-scope="{...component.fields};title = Object.prototype.hasOwnProperty.call(_p_target, 'title') ? title : undefined;variant = Object.prototype.hasOwnProperty.call(_p_target, 'variant') ? variant : 'light';layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'wide'" p-class="\`content-section section-\${variant}\`"><h2 p-text="title">Welcome</h2><div class="container narrow" p-class="layout === 'narrow' ? 'narrow' : ''"></div></section>
+          </div>
+        `
+      }));
+
+      await Pattr.start();
+
+      expect(document.querySelectorAll('#page > section')).toHaveLength(1);
+      expect(document.querySelector('#ssr').classList.contains('section-dark')).toBe(true);
+      expect(document.querySelector('#ssr').classList.contains('section-light')).toBe(false);
+      expect(document.querySelector('#ssr .container').classList.contains('narrow')).toBe(true);
+    });
+
+    test('hydrates scoped spread props and SSR classes without duplicating', async () => {
+      const { document, Pattr } = setupPattr(buildHtml({
+        data: { component: { name: 'hero', fields: { title: 'Welcome', variant: 'dark', layout: 'narrow' } } },
+        registry: `
+          <template p-comp-src="hero">
+            <section class="content-section section-light" p-scope="{...component.fields};title = Object.prototype.hasOwnProperty.call(_p_target, 'title') ? title : undefined;variant = Object.prototype.hasOwnProperty.call(_p_target, 'variant') ? variant : 'light';layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'wide'" p-class="\`content-section section-\${variant}\`">
+              <h2 p-text="title">SSR Hero</h2>
+              <div class="container" p-class="layout === 'narrow' ? 'narrow' : ''"></div>
+            </section>
+          </template>
+        `,
+        body: `
+          <div id="comps">
+            <template p-comp="component.name"></template>
+            <section id="ssr" class="content-section section-dark" p-comp-node="hero" p-scope="{...component.fields};title = Object.prototype.hasOwnProperty.call(_p_target, 'title') ? title : undefined;variant = Object.prototype.hasOwnProperty.call(_p_target, 'variant') ? variant : 'light';layout = Object.prototype.hasOwnProperty.call(_p_target, 'layout') ? layout : 'wide'" p-class="\`content-section section-\${variant}\`">
+              <h2 p-text="title">SSR Hero</h2>
+              <div class="container narrow" p-class="layout === 'narrow' ? 'narrow' : ''"></div>
+            </section>
+          </div>
+        `
+      }));
+
+      await Pattr.start();
+
+      expect(document.querySelectorAll('#comps > section')).toHaveLength(1);
+      expect(document.querySelector('#ssr').classList.contains('section-dark')).toBe(true);
+      expect(document.querySelector('#ssr').classList.contains('section-light')).toBe(false);
+      expect(document.querySelector('#ssr .container').classList.contains('narrow')).toBe(true);
+    });
+
     test('stamps adopted SSR roots with component identity and loop scope', () => {
       const { document, Pattr } = setupPattr(buildHtml({
         body: `
@@ -540,6 +599,44 @@ describe('p-comp directive', () => {
       expect(hero._pCompRoot).toBe(true);
       expect(hero._scope).toBe(scope);
       expect(hero._scope.comp.fields.title).toBe('Welcome');
+    });
+
+    test('keeps nested loop content scoped to each adopted component item', async () => {
+      const { document, Pattr } = setupPattr(buildHtml({
+        data: { sections: [
+          { title: 'First', paragraphs: ['First one', 'First two'] },
+          { title: 'Second', paragraphs: ['Second one', 'Second two'] }
+        ] },
+        registry: `
+          <template p-comp-src="split">
+            <template p-for="section of sections"><div><h2 p-text="section.title"></h2><template p-for="paragraph of section.paragraphs"><p><span p-scope="content = paragraph" p-html="content"></span></p></template></div></template>
+          </template>
+        `,
+        body: `
+          <div id="page">
+            <template p-comp="'split'"></template>
+            <template p-for="section of sections" p-comp-node="split"><div><h2 p-text="section.title"></h2><template p-for="paragraph of section.paragraphs"><p><span p-scope="content = paragraph" p-html="content"></span></p></template></div></template>
+            <div p-comp-node="split" p-for-key="s1:0"><h2 p-text="section.title">First</h2><template p-for="paragraph of section.paragraphs"><p><span p-scope="content = paragraph" p-html="content"></span></p></template><p p-for-key="s2:0"><span p-scope="content = paragraph" p-html="content">First one</span></p><p p-for-key="s2:1"><span p-scope="content = paragraph" p-html="content">First two</span></p></div>
+            <div p-comp-node="split" p-for-key="s1:1"><h2 p-text="section.title">Second</h2><template p-for="paragraph of section.paragraphs"><p><span p-scope="content = paragraph" p-html="content"></span></p></template><p p-for-key="s3:0"><span p-scope="content = paragraph" p-html="content">Second one</span></p><p p-for-key="s3:1"><span p-scope="content = paragraph" p-html="content">Second two</span></p></div>
+          </div>
+        `
+      }));
+
+      const ssrSections = document.querySelectorAll('#page > div[p-for-key]');
+      const ssrParagraphs = document.querySelectorAll('#page p[p-for-key]');
+      await Pattr.start();
+
+      const sections = document.querySelectorAll('#page > div[p-for-key]');
+      expect(Array.from(sections)).toEqual(Array.from(ssrSections));
+      expect(Array.from(document.querySelectorAll('#page p[p-for-key]'))).toEqual(Array.from(ssrParagraphs));
+      expect(sections).toHaveLength(2);
+      expect(Array.from(sections, section => ({
+        heading: section.querySelector('h2').innerText,
+        paragraphs: Array.from(section.querySelectorAll('p > span'), span => span.textContent)
+      }))).toEqual([
+        { heading: 'First', paragraphs: ['First one', 'First two'] },
+        { heading: 'Second', paragraphs: ['Second one', 'Second two'] }
+      ]);
     });
 
     test('adopted SSR content is torn down when the item is removed', async () => {
