@@ -521,6 +521,27 @@ describe('p-comp directive', () => {
       expect(document.querySelectorAll('#comps > template[p-comp]').length).toBe(2);
     });
 
+    test('stamps adopted SSR roots with component identity and loop scope', () => {
+      const { document, Pattr } = setupPattr(buildHtml({
+        body: `
+          <div id="comps">
+            <template p-comp="comp.name"></template>
+            <section class="hero-comp" p-comp-node="hero" p-for-key="s3:0">
+              <h2 p-text="comp.fields.title">SSR Hero</h2>
+            </section>
+          </div>
+        `
+      }));
+
+      const scope = { comp: COMPS_DATA.comps[0] };
+      Pattr.handleComp(document.querySelector('template[p-comp]'), scope, true);
+
+      const hero = document.querySelector('.hero-comp');
+      expect(hero._pCompRoot).toBe(true);
+      expect(hero._scope).toBe(scope);
+      expect(hero._scope.comp.fields.title).toBe('Welcome');
+    });
+
     test('adopted SSR content is torn down when the item is removed', async () => {
       const { document, Pattr } = setupPattr(buildHtml({
         data: COMPS_DATA,
